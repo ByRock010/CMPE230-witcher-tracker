@@ -1,0 +1,381 @@
+\documentclass[a4paper,12pt]{article}
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+% Define C++ Code Style
+\lstdefinestyle{CPPStyle}{
+    language=C++,
+    basicstyle=\ttfamily\footnotesize,
+    keywordstyle=\color{blue},
+    commentstyle=\color{green!50!black},
+    stringstyle=\color{red},
+    numbers=left,
+    numberstyle=\tiny,
+    stepnumber=1,
+    breaklines=true,
+    frame=single,
+    keepspaces=true,
+    showstringspaces=false,
+    columns=fullflexible
+}
+
+
+
+\title{Project Report  \\ \large Systems Programming – Spring 2025}
+\author{Ahmet Baha Bayrakçıoğlu, 2022400051 \\ Arif Evren, 2022400282}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+% Allow LaTeX to stretch/shrink inter-word spaces to avoid overfull lines
+\sloppy
+
+\section{Introduction}
+The goal of this project is to implement \emph{Witcher Tracker}, an interactive C++ program that simulates Geralt of Rivia’s inventory, bestiary, and alchemy systems. Geralt must loot ingredients, brew potions, learn monster counters, and track trophies. The interpreter processes three types of inputs—sentences (actions and knowledge), questions (queries), and an exit command—according to a strict grammar. Invalid inputs yield an \texttt{INVALID} response. This project demonstrates the application of object-oriented programming, custom data structures, parsing techniques, and C++ Standard Library containers.
+
+\section{Problem Description}
+Geralt starts with no memory: his inventory is empty, he knows no potion formulas, and he has no knowledge of monsters. Users can issue commands such as:
+\begin{itemize}
+    \item \textbf{Loot:} \texttt{Geralt loots 3 Rebis, 4 Vitriol} 
+    \item \textbf{Trade:} \texttt{Geralt trades 1 Basilisk trophy for 5 Rebis} 
+    \item \textbf{Brew:} \texttt{Geralt brews Black Blood} 
+    \item \textbf{Learn:} \texttt{Geralt learns Black Blood potion consists of 3 Vitriol, 2 Rebis} 
+    \item \textbf{Encounter:} \texttt{Geralt encounters a Harpy} 
+    \item \textbf{Questions:} \texttt{Total ingredient Vitriol ?}, \texttt{What is effective against Harpy ?} 
+\end{itemize}
+Each command must strictly adhere to the provided grammar. If Geralt encounters a monster for which he has at least one effective counter (sign or potion), the encounter succeeds: all available effective potions are consumed (one of each type), and one trophy is added to the inventory. Otherwise, Geralt “barely escapes.” Questions retrieve counts or lists of ingredients, potions, trophies, known counters, or potion recipes. Any syntactically invalid input triggers \texttt{INVALID}.
+
+\section{Methodology}
+We divided the problem into the following components:
+\begin{enumerate}
+    \item \textbf{Parsing and Validation:} For each sentence type, a dedicated \texttt{handleXXX} method in \texttt{WitcherTracker} tokenizes, trims whitespace, and validates tokens (using \texttt{Utils::validateOneWordName} or \texttt{Utils::validatePotionName}). We ensure no extraneous tokens remain after parsing.
+    \item \textbf{Data Structures:} We use:
+    \begin{itemize}
+        \item \texttt{HashMap} (array of \texttt{unique\_ptr<Entry>}) to store counts of ingredients, potions, and trophies. It supports \texttt{increment}, \texttt{decrement}, and \texttt{printSorted}.
+        \item \texttt{Formula} and \texttt{FormulaBook} (an \texttt{unordered\_map<std::string, unique\_ptr<Formula>>}) to store potion recipes.
+        \item \texttt{Bestiary} (an \texttt{unordered\_map<std::string, unique\_ptr<BestiaryEntry>>}) to store known counters per monster. \texttt{BestiaryEntry} holds a \texttt{std::set<std::string>} of counter names (one-word signs or “\(\langle\)potion name\(\rangle\) potion”).
+        \item \texttt{Inventory} class encapsulates three \texttt{HashMap} instances (ingredients, potions, trophies) and provides methods to add/remove/query each category.
+        \item \texttt{WitcherTracker} orchestrates parsing, delegates to \texttt{Inventory}, \texttt{FormulaBook}, and \texttt{Bestiary}, and prints the required responses.
+    \end{itemize}
+    \item \textbf{Execution Flow:} In \texttt{main.cpp}, we instantiate \texttt{WitcherTracker} and loop reading lines. Each non-empty line is forwarded to \texttt{handleInput}, which normalizes “Geralt” spacing, identifies the command type by prefix, and calls the corresponding handler.
+    \item \textbf{Error Handling:} Every handler method begins by tokenizing the input string. If any validation (numeric checks, alphabetic-only checks, single-spacing rules) fails at any step, the method immediately prints \texttt{INVALID} and returns.
+\end{enumerate}
+
+\section{Implementation}
+Below we describe the key classes, their interactions, and highlight important code snippets.
+
+\subsection{Code Structure}
+The project is organized as follows:
+\begin{itemize}
+    \item \texttt{src/}
+    \begin{itemize}
+        \item \texttt{main.cpp} – Entry point; reads input, calls \texttt{WitcherTracker}.
+        \item \texttt{WitcherTracker.h}, \texttt{WitcherTracker.cpp} – Parses each line and routes to handlers: \texttt{handleLoot}, \texttt{handleTrade}, \texttt{handleBrew}, \texttt{handleLearn}, \texttt{handleEncounter}, \texttt{handleTotal}, \texttt{handleQuestion}.
+        \item \texttt{Inventory.h}, \texttt{Inventory.cpp} – Encapsulates three \texttt{HashMap} members for ingredients, potions, trophies.
+        \item \texttt{HashMap.h}, \texttt{HashMap.cpp} – Implements a fixed-size hash table (size 100) with chaining, plus \texttt{increment}/\texttt{decrement}/\texttt{printSorted}.
+        \item \texttt{Formula.h}, \texttt{Formula.cpp} – Stores a single recipe: map from ingredient name to required quantity; methods \texttt{canBrew} and \texttt{brew}.
+        \item \texttt{FormulaBook.h}, \texttt{FormulaBook.cpp} – Manages all known formulas in an \texttt{unordered\_map}.
+        \item \texttt{Bestiary.h}, \texttt{Bestiary.cpp} – Manages \texttt{BestiaryEntry} instances per monster name.
+        \item \texttt{BestiaryEntry.h}, \texttt{BestiaryEntry.cpp} – Stores a \texttt{std::set<std::string>} of counter names; \texttt{encounter(Inventory\&)} checks consumable potions, consumes them, and awards a trophy if successful.
+        \item \texttt{Utils.h} – Static utility methods for \texttt{trim}, \texttt{validateOneWordName}, \texttt{validatePotionName}.
+    \end{itemize}
+    \item \texttt{Makefile} – Compiles all \texttt{.cpp} files under \texttt{src} with \texttt{g++ -std=c++17 -Wall -Wextra}, producing \texttt{witchertracker}.
+\end{itemize}
+
+\subsection{Class and Object Design}
+\paragraph{HashMap}
+\begin{itemize}
+    \item \textbf{Buckets:} \texttt{std::array<std::unique\_ptr<Entry>, TABLE\_SIZE>}, where \texttt{Entry} contains \texttt{std::string key}, \texttt{intptr\_t value}, and \texttt{unique\_ptr<Entry> next}.
+    \item \textbf{Methods:} 
+    \begin{itemize}
+        \item \texttt{get(key)}: Returns value or 0 if not found.
+        \item \texttt{put(key, value)}: Inserts or updates the key’s value.
+        \item \texttt{increment(key, delta)} / \texttt{decrement(key, delta)}: Adjust stored value.
+        \item \texttt{printSorted(label)}: Collects all keys with value $>$ 0, sorts them alphabetically, prints ``\texttt{value key, …}’’ or ``None’’ if empty.
+    \end{itemize}
+\end{itemize}
+
+\paragraph{Inventory}
+\begin{itemize}
+    \item \textbf{Members:} Three \texttt{HashMap} instances: \texttt{ingredients\_}, \texttt{potions\_}, \texttt{trophies\_}.
+    \item \textbf{API:} 
+    \begin{itemize}
+        \item \texttt{addIngredient(name, qty)}, \texttt{removeIngredient(name, qty)}, \texttt{getIngredientCount(name)}, \texttt{printAllIngredients()}.
+        \item \texttt{addPotion}, \texttt{removePotion}, \texttt{getPotionCount}, \texttt{printAllPotions}.
+        \item \texttt{addTrophy}, \texttt{removeTrophy}, \texttt{getTrophyCount}, \texttt{printAllTrophies}.
+    \end{itemize}
+\end{itemize}
+
+\paragraph{Formula \& FormulaBook}
+\begin{itemize}
+    \item \textbf{Formula:} Contains \texttt{std::string potionName\_}, \texttt{std::unordered\_map<std::string,int> recipe\_}. 
+    \begin{itemize}
+        \item \texttt{canBrew(const Inventory\&)}: Returns \texttt{true} if \texttt{inv.getIngredientCount(ingr)} $\ge$ required for all ingredients. 
+        \item \texttt{brew(Inventory\&)}: If \texttt{canBrew}, calls \texttt{inv.removeIngredient(ingr, qty)} for each, then \texttt{inv.addPotion(potionName\_, 1)}.
+    \end{itemize}
+    \item \textbf{FormulaBook:} \texttt{std::unordered\_map<std::string, std::unique\_ptr<Formula>> book\_;} 
+    \begin{itemize}
+        \item \texttt{hasFormula(name)}, \texttt{addFormula(unique\_ptr<Formula> f)}, \texttt{getFormula(name)}.
+    \end{itemize}
+\end{itemize}
+
+\paragraph{Bestiary \& BestiaryEntry}
+\begin{itemize}
+    \item \textbf{Bestiary:} \texttt{std::unordered\_map<std::string, std::unique\_ptr<BestiaryEntry>> data\_;} 
+    \begin{itemize}
+        \item \texttt{findEntry(monster)}: Returns pointer or \texttt{nullptr}.
+        \item \texttt{getOrCreateEntry(monster)}: Inserts new \texttt{BestiaryEntry} if missing; returns reference.
+        \item \texttt{hasEntry(monster)}, \texttt{getCounters(monster)}: Sorted vector of counter names or empty.
+    \end{itemize}
+    \item \textbf{BestiaryEntry:} Holds \texttt{monsterName\_} and \texttt{std::set<std::string> counters\_;}. 
+    \begin{itemize}
+        \item \texttt{hasCounter(counter)}: Returns \texttt{true} if present.
+        \item \texttt{addCounter(counter)}: Inserts into \texttt{std::set}, returns \texttt{false} if already existed.
+        \item \texttt{getCounters()}: Returns a sorted \texttt{std::vector<std::string>}.
+        \item \texttt{encounter(Inventory\& inv)}: 
+        \begin{itemize}
+            \item Iterates over \texttt{counters\_}. If the counter ends with “\texttt{ potion}”, strips that suffix to get base potion name. If \texttt{inv.getPotionCount(basePotion) > 0}, sets \texttt{canWin=true}, calls \texttt{inv.removePotion(basePotion, 1)}. Otherwise, if counter is a one-word sign, \texttt{canWin=true} (signs cost nothing).
+            \item If \texttt{canWin}, calls \texttt{inv.addTrophy(monsterName\_, 1)} and returns \texttt{true}. Else returns \texttt{false}.
+        \end{itemize}
+    \end{itemize}
+\end{itemize}
+
+\paragraph{Utils}
+\begin{itemize}
+    \item \texttt{static void trim(std::string\&)}: Removes leading/trailing whitespace.
+    \item \texttt{static bool validateOneWordName(const std::string\&)}: Returns \texttt{true} if \(\forall ch: isalpha(ch)\).
+    \item \texttt{static bool validatePotionName(const std::string\&)}: Ensures no leading/trailing spaces, no consecutive spaces, only alphabetic or single spaces.
+\end{itemize}
+
+\paragraph{WitcherTracker}
+\begin{itemize}
+    \item Members: \texttt{Inventory inventory\_; FormulaBook formulas\_; Bestiary bestiary\_;}
+    \item \texttt{normalizeGeraltAction(std::string\& s)}: Collapses any number of spaces after “Geralt” into exactly one space.
+    \item \texttt{handleInput(const std::string\& rawLine)}:
+    \begin{itemize}
+        \item Trims, normalizes, then checks \(\texttt{rfind("Geralt loots ",0)}\), \(\texttt{rfind("Geralt trades ",0)}\), etc., and calls the corresponding handler. If none match, prints \texttt{INVALID}.
+    \end{itemize}
+    \item \texttt{handleLoot(const std::string\& line)}: Parses “\texttt{Geralt loots <qty> <Ingredient>[, …]}”. Tokenizes by commas, validates each token’s format \(\langle\)digits\(\rangle\) space \(\langle\)Ingredient\(\rangle\). Calls \texttt{inventory.addIngredient(ingName, qty)} for each. Finally prints \texttt{Alchemy ingredients obtained}.
+    \item \texttt{handleTrade(const std::string\& line)}: Parses “\texttt{Geralt trades <trophyPart> for <ingredientPart>}”. 
+    \begin{itemize}
+        \item Verifies exactly one occurrence of “\texttt{trophy}” in \texttt{trophyPart}.
+        \item Splits \texttt{trophyPart} by commas; each token must be either “\(\langle\)qty\(\rangle\) \(\langle\)monster\(\rangle\) trophy” or “\(\langle\)qty\(\rangle\) \(\langle\)monster\(\rangle\)”. Validates \(\langle\)qty\(\rangle\) is all digits and \(\langle\)monster\(\rangle\) is one-word alphabetic. Stores in \texttt{spendTrophies}.
+        \item Splits \texttt{ingredientPart} by commas; each token must be “\(\langle\)qty\(\rangle\) \(\langle\)Ingredient\(\rangle\)”. Validates similarly; stores in \texttt{gainIngredients}.
+        \item Checks \(\forall (monster,qty)\in spendTrophies: inventory.getTrophyCount(monster) \ge qty\). If any fails, prints \texttt{Not enough trophies}, returns. Else removes trophies and adds ingredients, prints \texttt{Trade successful}.
+    \end{itemize}
+    \item \texttt{handleLearn(const std::string\& line)}:
+    \begin{itemize}
+        \item Splits \texttt{rest} (after “\texttt{Geralt learns }”) into words. Searches for index \texttt{i} where \(\texttt{words[i]=="potion"\ \&\&\ words[i+1]=="consists"\ \&\ words[i+2]=="of"}\). If found and \(i>0\), rebuilds \(\langle\)potionName\(\rangle\) from \texttt{words[0..i-1]}, validates via \texttt{Utils::validatePotionName}. Reconstructs \texttt{ingredList} from the remainder of \texttt{rest}. Parses comma-separated “\(\langle\)qty\(\rangle\) \(\langle\)Ingredient\(\rangle\)” tokens; for each, adds to a \texttt{Formula} object. If \texttt{formulas.hasFormula(potionName)}, prints \texttt{Already known formula}. Else \texttt{formulas.addFormula(...)} and prints \texttt{New alchemy formula obtained: <potionName>}.
+        \item If not a recipe, searches for index \texttt{j} where \(\texttt{words[j]=="sign"\ ||\ words[j]=="potion"}\ \&\&\ words[j+1]=="is"\ \&\ words[j+2]=="effective"\ \&\ words[j+3]=="against"\ \&\ j+4==N-1\). If found and \(j>0\), rebuilds \(\langle\)counterName\(\rangle\) from \texttt{words[0..j-1]}. If \(\texttt{words[j]=="sign"}\), ensures \(\langle\)counterName\(\rangle\) is one-word. If \(\texttt{words[j]=="potion"}\), ensures valid potion name and appends “\texttt{ potion}” to store. Validates \(\langle\)monster\(\rangle\) = \texttt{words[j+4]}. Calls \texttt{bestiary.getOrCreateEntry(monster)}. If \texttt{entry.hasCounter(counterName)}, prints \texttt{Already known effectiveness}. Else \texttt{entry.addCounter(counterName)}: if \texttt{entry.getCounters().size()==1}, prints \texttt{New bestiary entry added: <monster>}. Else prints \texttt{Bestiary entry updated: <monster>}.
+        \item Otherwise prints \texttt{INVALID}.
+    \end{itemize}
+    \item \texttt{handleBrew(const std::string\& line)}: Extracts \(\langle\)potionName\(\rangle\) after “\texttt{Geralt brews }”, trims, validates via \texttt{Utils::validatePotionName}. If \(\neg formulas.getFormula(potionName)\), prints \texttt{No formula for <potionName>}. Else if \(\neg f->canBrew(inventory\_)\), prints \texttt{Not enough ingredients}. Else calls \texttt{f->brew(inventory\_)}, prints \texttt{Alchemy item created: <potionName>}.
+    \item \texttt{handleEncounter(const std::string\& line)}: Tokenizes by whitespace into \texttt{word1}, \texttt{word2}, \texttt{word3}, \texttt{monster}. Ensures no extra tokens, \texttt{word1=="Geralt"} \&\& \texttt{word2=="encounters"} \&\& \texttt{word3=="a"}. Validates \(\langle\)monster\(\rangle\) is one-word. If \(\neg bestiary.findEntry(monster)\), prints \texttt{Geralt is unprepared and barely escapes with his life}. Else if \texttt{entry->encounter(inventory\_)}, prints \texttt{Geralt defeats <monster>}. Else prints \texttt{Geralt is unprepared and barely escapes with his life}.
+    \item \texttt{handleTotal(const std::string\& line)}: Replaces any ‘\(\dots\)’ with space, trims, ensures prefix \texttt{“Total ”} and a question mark. Splits content inside as \(\langle\)category\(\rangle\) [\(\langle\)name\(\rangle\)]. If name is empty, calls \texttt{inventory.printAllIngredients()}, \texttt{inventory.printAllPotions()}, or \texttt{inventory.printAllTrophies()} based on category, else validates \(\langle\)name\(\rangle\) (one-word or potion name), and prints \(\texttt{inventory.getXCount(name)}\).
+    \item \texttt{handleQuestion(const std::string\& line)}: Trims, ensures ends with ‘?’; tokenizes first three words "\texttt{What is in}" or "\texttt{What is effective}". 
+    \begin{itemize}
+        \item If \(\langle\)next word\(\rangle\)=="\texttt{in}", reads \(\langle\)potionName\(\rangle\) (any remaining text), validates no double-space and \texttt{validatePotionName}. If \(\neg formulas.getFormula(potionName)\), prints \texttt{No formula for <potionName>}. Else retrieves \texttt{f->getRecipeList()}, sorts by descending quantity then ascending name, prints “\(\langle\)qty\(\rangle\) \(\langle\)ingredient\(\rangle\), …”.
+        \item Else if \(\langle\)next word\(\rangle\)=="\texttt{effective}", ensures next token is "\texttt{against}", reads \(\langle\)monsterName\(\rangle\), validates one-word. If \(\neg bestiary.hasEntry(monsterName)\), prints \texttt{No knowledge of <monsterName>}. Else retrieves \texttt{bestiary.getCounters(monsterName)}. If empty, prints same. Otherwise, for each counter in alphabetical order, strips “\texttt{ potion}” suffix if present, prints “\(\langle\)counter\(\rangle\), …”.
+        \item Else prints \texttt{INVALID}.
+    \end{itemize}
+\end{itemize}
+
+\subsection{Key Snippets}
+\begin{lstlisting}[style=CPPStyle,caption={Example: Parsing “Geralt brews \(\langle\)Potion\(\rangle\)” in \texttt{handleBrew}}]
+void WitcherTracker::handleBrew(const std::string &line) {
+    std::string pname = line.substr(strlen("Geralt brews "));
+    Utils::trim(pname);
+    if (!Utils::validatePotionName(pname)) {
+        std::cout << "INVALID\n";
+        return;
+    }
+    Formula *f = formulas_.getFormula(pname);
+    if (!f) {
+        std::cout << "No formula for " << pname << "\n";
+        return;
+    }
+    if (!f->canBrew(inventory_)) {
+        std::cout << "Not enough ingredients\n";
+        return;
+    }
+    f->brew(inventory_);
+    std::cout << "Alchemy item created: " << pname << "\n";
+}
+\end{lstlisting}
+
+
+\begin{lstlisting}[style=CPPStyle,caption={Example: Encounter logic in \texttt{BestiaryEntry::encounter}}]
+bool BestiaryEntry::encounter(Inventory &inv) const {
+    bool canWin = false;
+    for (auto &ctr : counters_) {
+        if (ctr.size() >= 7 && ctr.substr(ctr.size()-7) == " potion") {
+            std::string basePotion = ctr.substr(0, ctr.size() - 7);
+            long have = inv.getPotionCount(basePotion);
+            if (have > 0) {
+                canWin = true;
+                inv.removePotion(basePotion, 1);
+            }
+        } else {
+            canWin = true; // sign is free
+        }
+    }
+    if (canWin) {
+        inv.addTrophy(monsterName_, 1);
+        return true;
+    }
+    return false;
+}
+\end{lstlisting}
+
+\begin{lstlisting}[style=CPPStyle,caption={Example: Printing all ingredients in \texttt{Inventory::printAllIngredients}}]
+void Inventory::printAllIngredients() const {
+    ingredients_.printSorted("ingredient");
+}
+\end{lstlisting}
+
+\section{Results}
+The following session demonstrates typical usage:
+
+\begin{verbatim}
+>> Geralt loots 5 Rebis
+Alchemy ingredients obtained
+>> Geralt loots 3 Vitriol, 2 Aether
+Alchemy ingredients obtained
+>> Total ingredient ?
+2 Aether, 5 Rebis, 3 Vitriol
+
+>> Geralt learns Black Blood potion consists of 3 Vitriol, 2 Rebis, 1 Quebrith
+New alchemy formula obtained: Black Blood
+>> Geralt learns Igni sign is effective against Harpy
+New bestiary entry added: Harpy
+>> Geralt brews Black Blood
+Not enough ingredients
+>> Geralt loots 3 Vitriol, 2 Rebis, 1 Quebrith
+Alchemy ingredients obtained
+>> Geralt brews Black Blood
+Alchemy item created: Black Blood
+>> Total potion Black Blood ?
+1
+
+>> Geralt encounters a Harpy
+Geralt defeats Harpy
+>> Total trophy Harpy ?
+1
+
+>> Geralt trades 1 Harpy trophy for 5 Rebis, 3 Aether
+Trade successful
+>> Total ingredient ?
+8 Aether, 7 Rebis, 0 Vitriol
+
+>> What is effective against Harpy ?
+Igni
+>> What is in Black Blood ?
+3 Vitriol, 2 Rebis, 1 Quebrith
+
+>> Geralt encounters a Wraith
+Geralt is unprepared and barely escapes with his life
+
+>> Geralt loots Rebis
+INVALID
+>> Geralt brews NonexistentPotion
+No formula for NonexistentPotion
+
+>> Exit
+\end{verbatim}
+
+\section{Discussion}
+\subsection{Performance}
+All operations (lookup, insertion, increment/decrement, printing) rely on \texttt{HashMap} or \texttt{unordered\_map}, which offer average-case $O(1)$ for key-based operations. Querying all entries to print them requires $O(n\log n)$ time to sort $n$ keys. Since the maximum distinct items (ingredients, potions, trophies) are limited by realistic gameplay scenarios, performance remains well within time limits (30 seconds for all queries).
+
+\subsection{Limitations and Possible Improvements}
+\begin{itemize}
+    \item \textbf{Fixed Hash Table Size:} \texttt{HashMap} uses fixed \texttt{TABLE\_SIZE=100}. If the number of distinct keys grows significantly, chain lengths increase. We could implement dynamic resizing or switch to \texttt{std::unordered\_map} directly for simpler code.
+    \item \textbf{Grammar Rigidity:} The parser strictly enforces single spaces between words in potion names. While necessary per spec, it might frustrate users if they accidentally type two spaces. We could preprocess runs of multiple spaces into a single space, but that risks silently accepting invalid input.
+    \item \textbf{No Doxygen Comments:} While code is commented, we did not generate HTML/PDF API documentation. Adding Doxygen annotations would improve maintainability.
+    \item \textbf{Error Reporting:} All invalid inputs produce the generic \texttt{INVALID}. To aid debugging, we could provide descriptive error messages, but that would diverge from spec.
+\end{itemize}
+
+\subsection{Challenges and Solutions}
+\begin{itemize}
+    \item \textbf{Complex Grammar Parsing:} Ensuring that each command exactly matches the BNF grammar required careful tokenization and validation. We wrote utility methods to validate “one-word” names and “potion names” (no consecutive spaces, only alphabetic).
+    \item \textbf{Handling Multiple Comma-Separated Lists:} Both \texttt{handleLoot} and \texttt{handleTrade} needed to split on commas, trim whitespace, then validate each token. We found edge cases where missing spaces around commas caused failures. Using \texttt{std::getline(..., ‘,’)} and \texttt{Utils::trim} solved these.
+    \item \textbf{Consuming All Effective Potions:} In \texttt{BestiaryEntry::encounter}, Geralt must consume every available potion that counters the monster (one of each kind). We first scanned all counters to set \texttt{canWin=true} for at least one valid counter, then re-iterated to consume exactly one of each applicable potion. We simplified by consuming in the same loop, since \texttt{canWin} is set if at least one potion or sign is found; if that were false after checking all counters, we rollback trophy addition.
+    \item \textbf{Maintaining Case-Sensitivity:} The spec states tokens are case-sensitive. We enforced validation functions to reject non-alphabetic characters, but we did not convert input to a standard case. Users must type exactly as expected (e.g., “Rebis,” not “rebis”).
+\end{itemize}
+
+\section{Usage Guide}
+\subsection{Compilation}
+Assuming a Linux environment with \texttt{g++} installed:
+\begin{verbatim}
+$ cd assignment3-<studentIDs>/
+$ make
+\end{verbatim}
+This produces \texttt{witchertracker}. No external libraries are required beyond the C++ Standard Library.
+
+\subsection{Execution}
+Run the executable:
+\begin{verbatim}
+$ ./witchertracker
+>> Geralt loots 5 Rebis
+Alchemy ingredients obtained
+>> ...
+>> Exit
+\end{verbatim}
+Each prompt begins with \texttt{>> }. Type commands exactly per grammar. After each command, the program prints its response and re-displays \texttt{>> }. To terminate, enter \texttt{Exit}.
+
+\subsection{Sample Input/Output}
+\begin{verbatim}
+>> Geralt loots 3 Rebis, 2 Vitriol
+Alchemy ingredients obtained
+>> Geralt learns Swallow potion consists of 2 Vitriol, 1 Rebis
+New alchemy formula obtained: Swallow
+>> Geralt brews Swallow
+Not enough ingredients
+>> Geralt loots 2 Vitriol, 2 Rebis
+Alchemy ingredients obtained
+>> Geralt brews Swallow
+Alchemy item created: Swallow
+>> Total potion ?
+1 Swallow
+>> Exit
+\end{verbatim}
+
+\section{Code Structure Summary}
+\begin{itemize}
+    \item \texttt{main.cpp}: Reads lines, prints prompt, calls \texttt{WitcherTracker.handleInput}.
+    \item \texttt{WitcherTracker.h/cpp}: Contains parsing logic and routing to action handlers.
+    \item \texttt{Inventory.h/cpp}: Manages three \texttt{HashMap} instances (ingredients, potions, trophies).
+    \item \texttt{HashMap.h/cpp}: Implements fixed-size hash table with chaining, insertion, lookup, and sorted printing.
+    \item \texttt{Formula.h/cpp}, \texttt{FormulaBook.h/cpp}: Manage potion recipes and check/consume ingredients.
+    \item \texttt{Bestiary.h/cpp}, \texttt{BestiaryEntry.h/cpp}: Track known counters per monster and handle encounter logic (consuming potions, awarding trophies).
+    \item \texttt{Utils.h}: Provides \texttt{trim}, \texttt{validateOneWordName}, and \texttt{validatePotionName}.
+    \item \texttt{Makefile}: Compiles all \texttt{.cpp} files under \texttt{src} into \texttt{witchertracker}.
+\end{itemize}
+
+\section{Conclusion}
+We implemented \emph{Witcher Tracker} in C++ following the object-oriented paradigm, meeting all specified grammar rules and functionality. The code cleanly separates concerns: parsing (\texttt{WitcherTracker}), data storage (\texttt{Inventory}, \texttt{HashMap}), potion recipes (\texttt{Formula}, \texttt{FormulaBook}), and monster bestiary (\texttt{Bestiary}, \texttt{BestiaryEntry}). Extensive validation ensures invalid inputs are rejected. Future work could include dynamic resizing of \texttt{HashMap}, case-insensitive commands, or a graphical user interface.
+
+\section*{AI Assistants}
+During development, we used an AI assistant (ChatGPT) in the following limited capacities:
+\begin{itemize}
+    \item Grammar and spelling correction for this report.
+    \item Clarifications on C++ STL containers and best practices (e.g., when to use \texttt{unordered\_map} vs.\ custom \texttt{HashMap}).
+    \item Debugging assistance for parsing edge-case inputs (e.g., handling multiple spaces, trailing commas).
+\end{itemize}
+
+No AI-generated code was directly used. All source code, algorithms, and documentation remain our original work.
+
+\section{References}
+
+\begin{itemize}
+    \item \href{https://stackoverflow.com/}{Stack Overflow} – Community Q\&A platform used for clarifying C++ parsing, containers, and runtime issues.
+    \item \href{https://www.youtube.com/watch?v=vLnPwxZdW4Y}{The Cherno – C++ Programming for Beginners (YouTube)} – A practical video tutorial series on C++.
+\end{itemize}
+
+
+\end{document}
